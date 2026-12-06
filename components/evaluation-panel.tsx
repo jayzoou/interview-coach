@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { evaluationResponseSchema, type Evaluation } from '@/lib/evaluation-contract';
 
 type Question = { id: string; title: string };
-type Report = { answer: string; evaluation: Evaluation };
+type Report = { phase: 'initial' | 'follow-up'; answer: string; evaluation: Evaluation };
 
 function FeedbackList({ label, items, empty }: { label: string; items: string[]; empty: string }) {
   return (
@@ -24,6 +24,7 @@ export default function EvaluationPanel({ question }: { question: Question }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<Report | null>(null);
+  const [followUpFor, setFollowUpFor] = useState<Report | null>(null);
   const active = useRef<AbortController | null>(null);
 
   useEffect(() => () => {
@@ -36,6 +37,11 @@ export default function EvaluationPanel({ question }: { question: Question }) {
     const answer = draft.trim();
     if (!answer || active.current) return;
 
+    const followUp = followUpFor ? {
+      initialAnswer: followUpFor.answer,
+      question: followUpFor.evaluation.followUp,
+    } : undefined;
+
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
@@ -44,7 +50,7 @@ export default function EvaluationPanel({ question }: { question: Question }) {
       const response = await fetch('/api/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId: question.id, answer }),
+        body: JSON.stringify({ questionId: question.id, answer, followUp }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -56,7 +62,8 @@ export default function EvaluationPanel({ question }: { question: Question }) {
         setError('评分结果格式有误，请重试。');
         return;
       }
-      setReport({ answer, evaluation: parsed.data.evaluation });
+      if (active.current !== controller) return;
+      setReport({ phase: followUp ? 'follow-up' : 'initial', answer, evaluation: parsed.data.evaluation });
     } catch {
       if (!controller.signal.aborted) setError('未能取得评分，请检查连接后重试。');
     } finally {
@@ -67,13 +74,24 @@ export default function EvaluationPanel({ question }: { question: Question }) {
     }
   }
 
-  const showingPrevious = report && (pending || Boolean(error) || report.answer !== draft.trim());
+  const showingPrevious = report && (
+    pending || Boolean(error) || report.answer !== draft.trim() ||
+    (followUpFor !== null && report.phase === 'initial')
+  );
+  const canFollowUp = report?.phase === 'initial' && !followUpFor && !showingPrevious;
+
+  function beginFollowUp() {
+    if (!canFollowUp || active.current || !report) return;
+    setFollowUpFor(report);
+    setDraft('');
+  }
   return (
     <section aria-labelledby="evaluation-title" className="space-y-4 rounded-lg border border-neutral-200 p-4">
       <h2 id="evaluation-title" className="text-lg font-semibold">答题评分</h2>
       <p>{question.title}</p>
+      {followUpFor && <p className="font-medium">当前追问：{followUpFor.evaluation.followUp}</p>}
       <form onSubmit={submit} className="space-y-2">
-        <label htmlFor="evaluation-answer" className="block text-sm font-medium">练习作答</label>
+        <label htmlFor="evaluation-answer" className="block text-sm font-medium">{followUpFor ? '补充作答' : '练习作答'}</label>
         <textarea
           id="evaluation-answer"
           value={draft}
@@ -83,7 +101,7 @@ export default function EvaluationPanel({ question }: { question: Question }) {
           disabled={pending}
           className="w-full rounded border border-neutral-300 p-2"
         />
-        <button type="submit" disabled={pending || !draft.trim()}>提交评分</button>
+        <button type="submit" disabled={pending || !draft.trim()}>{followUpFor ? '提交补答' : '提交评分'}</button>
       </form>
       {pending && <p role="status">正在评分…</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -94,10 +112,15 @@ export default function EvaluationPanel({ question }: { question: Question }) {
           <progress aria-label="面试得分" value={report.evaluation.score} max={100} className="w-full" />
           <FeedbackList label="答得好的地方" items={report.evaluation.strengths} empty="暂无可记录的亮点。" />
           <FeedbackList label="还可以补充" items={report.evaluation.gaps} empty="当前作答没有明显缺口。" />
-          <div>
-            <h4 className="font-medium">下一道追问</h4>
-            <p>{report.evaluation.followUp}</p>
-          </div>
+          {report.phase === 'initial' && !followUpFor && (
+            <div>
+              <h4 className="font-medium">下一道追问</h4>
+              <p>{report.evaluation.followUp}</p>
+              <button type="button" disabled={!canFollowUp} onClick={beginFollowUp}>
+                回答这道追问
+              </button>
+            </div>
+          )}
         </section>
       )}
     </section>

@@ -11,14 +11,18 @@ const feedbackFields = {
 export const evaluationRequestSchema = z.strictObject({
   questionId: z.string().trim().min(1).max(64),
   answer: z.string().trim().min(1).max(2000),
+  followUp: z.strictObject({
+    initialAnswer: z.string().trim().min(1).max(2000),
+    question: z.string().trim().min(1).max(200),
+  }).optional(),
 });
 
 export const graderOutputSchema = z.strictObject({
   criteria: z.strictObject({
-    identity: levelSchema,
-    insertion: levelSchema,
-    reorder: levelSchema,
-    alternative: levelSchema,
+    concept: levelSchema,
+    mechanism: levelSchema,
+    impact: levelSchema,
+    tradeoff: levelSchema,
   }),
   ...feedbackFields,
 });

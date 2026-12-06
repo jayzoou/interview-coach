@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Fragment } from 'react';
-import EvaluationPanel from '@/components/evaluation-panel';
+import PracticeFlow from '@/components/practice-flow';
 import InterviewChat from '@/components/interview-chat';
 import { demoOwner, loginDemo } from '@/lib/demo-auth';
-import { practiceQuestion } from '@/lib/evaluation-rubric';
+import { practiceCatalog } from '@/lib/evaluation-rubric';
 import { sessionIdSchema } from '@/lib/session-contract';
 import { createSession, listSessions, loadSession, removeSession } from '@/lib/session-store';
 
@@ -91,7 +91,7 @@ export default async function HomePage({
           <Fragment key={current.id}>
             <InterviewChat sessionId={current.id}
               initialRevision={current.revision} initialMessages={current.messages} />
-            <EvaluationPanel question={practiceQuestion} />
+            <PracticeFlow questions={practiceCatalog} />
           </Fragment>
         ) : <p>{params.session ? '这个会话不可用，请选择其他会话。' : '新建会话后开始练习。'}</p>}
       </section>
