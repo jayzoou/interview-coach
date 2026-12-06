@@ -2,22 +2,16 @@ import { DefaultChatTransport } from 'ai';
 
 export const interviewTransport = new DefaultChatTransport({
   api: '/api/chat',
-  prepareSendMessagesRequest({ id, messages, trigger, messageId, body }) {
+  prepareSendMessagesRequest({ id, messages, trigger, body }) {
+    const user = messages.at(-1);
+    if (user?.role !== 'user') throw new Error('Missing the current user message.');
+    const text = user.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n');
     return {
       body: {
         ...body,
-        id,
+        sessionId: id,
         trigger,
-        messageId,
-        messages: messages.map(({ id, role, parts }) => ({
-          id,
-          role,
-          parts: parts.flatMap(part =>
-            part.type === 'text' && part.text.trim()
-              ? [{ type: 'text' as const, text: part.text }]
-              : [],
-          ),
-        })),
+        user: { id: user.id, text },
       },
     };
   },

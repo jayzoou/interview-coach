@@ -2,14 +2,19 @@ import {
   APICallError,
   consumeStream,
   convertToModelMessages,
+  createUIMessageStream,
   createUIMessageStreamResponse,
   stepCountIs,
   streamText,
   toUIMessageStream,
+  type UIMessage,
 } from 'ai';
 import { readChatInput } from '@/lib/chat-input';
 import { getChatModel, INTERVIEWER_INSTRUCTIONS } from '@/lib/chat-model';
+import { demoOwner } from '@/lib/demo-auth';
 import { questionTools } from '@/lib/question-tool';
+import { MAX_MESSAGES } from '@/lib/session-contract';
+import { commitHistory, loadSession, StaleSessionError } from '@/lib/session-store';
 
 export const runtime = 'nodejs';
 
@@ -23,23 +28,52 @@ const QUESTION_BANK_INSTRUCTIONS = [
   '不要把自己补写的题目标为题库结果。不要给出完整答案。',
 ].join('\n');
 
+function pendingHistory(
+  history: UIMessage[],
+  user: { id: string; text: string },
+  trigger: 'submit-message' | 'regenerate-message',
+) {
+  const previousQuestion = history.at(-2);
+  if (trigger === 'regenerate-message' && history.at(-1)?.role === 'assistant' &&
+      previousQuestion?.role === 'user' && previousQuestion.id === user.id) {
+    return history.slice(0, -1);
+  }
+  if (history.some(message => message.id === user.id)) return null;
+  if (history.length >= MAX_MESSAGES) return null;
+  const current: UIMessage = { id: user.id, role: 'user', parts: [{ type: 'text', text: user.text }] };
+  return [...history, current];
+}
+
 export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
-  const headers = {
-    'Cache-Control': 'no-store, no-transform',
-    'X-Request-Id': requestId,
-  };
-  const input = await readChatInput(request);
-  if (!input.ok) {
-    return Response.json({ error: input.error }, { status: input.status, headers });
-  }
-  const model = getChatModel();
-  if (!model) {
-    return Response.json({ error: 'model_not_configured' }, { status: 503, headers });
-  }
+  const headers = { 'Cache-Control': 'no-store, no-transform', 'X-Request-Id': requestId };
+  const fail = (status: number, error: string) => Response.json({ error }, { status, headers });
 
-  const { thinking, useQuestionBank } = input;
-  const messages = await convertToModelMessages(input.messages);
+  const owner = await demoOwner();
+  if (!owner) return fail(401, 'unauthorized');
+  const parsed = await readChatInput(request);
+  if (!parsed.ok) return fail(parsed.status, parsed.error);
+  const { sessionId, revision, user, trigger, thinking, useQuestionBank } = parsed.input;
+
+  const session = await loadSession(owner, sessionId).catch((error: unknown) => {
+    console.error('chat_history_read_failed', {
+      requestId,
+      kind: error instanceof Error ? error.name : 'UnknownError',
+    });
+  });
+  if (session === undefined) return fail(503, 'history_unavailable');
+  if (!session) return fail(404, 'session_not_found');
+  if (revision !== session.revision) return fail(409, 'stale_chat');
+
+  const pending = pendingHistory(session.messages, user, trigger);
+  if (!pending) return fail(409, 'invalid_turn');
+  const model = getChatModel();
+  if (!model) return fail(503, 'model_not_configured');
+  const messages = await convertToModelMessages(pending.map(message => ({
+    ...message,
+    parts: message.parts.filter(part => part.type === 'text' && part.text.trim()),
+  })));
+
   const result = streamText({
     model,
     messages,
@@ -61,14 +95,12 @@ export async function POST(request: Request) {
     maxRetries: 0,
     abortSignal: request.signal,
     onStepEnd({ stepNumber, finishReason, toolCalls, toolResults }) {
-      if (!useQuestionBank) return;
-      console.info('question_bank_step', {
-        requestId,
-        stepNumber,
-        finishReason,
-        toolCalls: toolCalls.length,
-        toolResults: toolResults.length,
-      });
+      if (useQuestionBank) {
+        console.info('question_bank_step', {
+          requestId, stepNumber, finishReason,
+          toolCalls: toolCalls.length, toolResults: toolResults.length,
+        });
+      }
     },
     onError({ error }) {
       console.error('chat_stream_error', {
@@ -77,18 +109,44 @@ export async function POST(request: Request) {
         upstreamStatus: APICallError.isInstance(error) ? error.statusCode : undefined,
       });
     },
-    onAbort() {
-      console.info('chat_stream_abort', { requestId });
+  });
+
+  const stream = createUIMessageStream({
+    execute({ writer }) {
+      writer.merge(toUIMessageStream({
+        stream: result.stream,
+        originalMessages: pending,
+        generateMessageId: () => crypto.randomUUID(),
+        sendReasoning: thinking,
+        onError: () => '面试官暂时无法生成答复，请稍后重试。',
+        async onEnd({ messages: finalHistory, responseMessage, isAborted, isCancelled, outcome, finishReason }) {
+          if (isAborted || isCancelled || request.signal.aborted || outcome.status !== 'completed') return;
+          const hasText = responseMessage.parts.some(part => part.type === 'text' && part.text.trim());
+          if (!hasText || (finishReason !== 'stop' && finishReason !== 'length')) return;
+
+          const nextRevision = await commitHistory(owner, session, finalHistory);
+          console.info('chat_history_committed', { requestId, sessionId, revision: nextRevision });
+          writer.write({
+            type: 'data-session-commit',
+            data: { sessionId, revision: nextRevision },
+            transient: true,
+          });
+        },
+      }));
+    },
+    onError(error) {
+      if (error instanceof StaleSessionError) return 'stale_chat';
+      console.error('chat_history_write_failed', {
+        requestId,
+        kind: error instanceof Error ? error.name : 'UnknownError',
+      });
+      return 'history_save_failed';
     },
   });
 
   return createUIMessageStreamResponse({
     headers: { ...headers, 'Content-Type': 'text/event-stream; charset=utf-8' },
     consumeSseStream: consumeStream,
-    stream: toUIMessageStream({
-      stream: result.stream,
-      sendReasoning: thinking,
-      onError: () => '面试官暂时无法生成答复，请稍后重试。',
-    }),
+    stream,
   });
 }

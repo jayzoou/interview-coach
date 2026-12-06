@@ -2,15 +2,26 @@
 
 import { useChat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
+import { useRouter } from 'next/navigation';
 import { interviewTransport } from '@/lib/interview-transport';
 import MessageContent from '@/components/message-content';
+import { MAX_MESSAGES, sessionCommitSchema } from '@/lib/session-contract';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Problem = 'stopped' | 'failed';
-type Attempt = { outcome: Problem | 'complete'; disconnected?: boolean };
+type Attempt = {
+  outcome: Problem | 'complete';
+  disconnected?: boolean;
+  committed?: boolean;
+  conflict?: boolean;
+};
+
+type ChatProps = { sessionId: string; initialRevision: number; initialMessages: UIMessage[] };
 type ChatMode = 'normal' | 'thinking' | 'question-bank';
 
-export default function InterviewChat() {
+export default function InterviewChat({ sessionId, initialRevision, initialMessages }: ChatProps) {
+  const router = useRouter();
+  const revision = useRef(initialRevision);
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<ChatMode>('normal');
   const thinking = mode === 'thinking';
@@ -23,31 +34,37 @@ export default function InterviewChat() {
   const listRef = useRef<HTMLOListElement>(null);
   const follow = useRef(true);
 
-  const { messages, status, sendMessage, stop, regenerate, setMessages, clearError } =
-    useChat({
-      transport: interviewTransport,
-      // ① 记录本轮结局。默认按失败处理，收到完整纯文本结果后再标记完成。
-      onFinish({ message, isAbort, isDisconnect, isError, finishReason }) {
-        const attempt = activeRun.current;
-        if (!attempt) return;
-        attempt.disconnected = isDisconnect;
-        if (isAbort) {
-          attempt.outcome = 'stopped';
-          return;
-        }
-        const hasText = message.parts.some(
-          part => part.type === 'text' && part.text.trim().length > 0,
-        );
-        if (!isDisconnect && !isError && hasText &&
-            (finishReason === 'stop' || finishReason === 'length')) {
-          attempt.outcome = 'complete';
-        }
-      },
-    });
+  const { messages, status, sendMessage, stop, regenerate, setMessages, clearError } = useChat({
+    id: sessionId,
+    messages: initialMessages,
+    transport: interviewTransport,
+    onData(part) {
+      const attempt = activeRun.current;
+      if (!attempt || part.type !== 'data-session-commit') return;
+      const receipt = sessionCommitSchema.safeParse(part.data);
+      if (!receipt.success || receipt.data.sessionId !== sessionId ||
+          receipt.data.revision !== revision.current + 1) return;
+      revision.current = receipt.data.revision;
+      attempt.committed = true;
+      attempt.outcome = 'complete';
+    },
+    onError(error) {
+      const attempt = activeRun.current;
+      if (attempt && error.message.includes('stale_chat')) attempt.conflict = true;
+    },
+    onFinish({ isAbort, isDisconnect }) {
+      const attempt = activeRun.current;
+      if (!attempt || attempt.committed) return;
+      attempt.disconnected = isDisconnect;
+      if (isAbort) attempt.outcome = 'stopped';
+    },
+  });
+
+  useEffect(() => () => { void stop(); }, [stop]);
 
   const sdkBusy = status === 'submitted' || status === 'streaming';
   const busy = running || sdkBusy;
-  const overHistoryLimit = messages.length >= 21;
+  const overHistoryLimit = messages.length >= MAX_MESSAGES;
   const canSend = !busy && !problem && !overHistoryLimit && Boolean(draft.trim());
 
   useEffect(() => {
@@ -70,12 +87,12 @@ export default function InterviewChat() {
       await task();
     } catch {
       // 少数在 SDK 发请求前抛出的错误也走同一收尾。
-      attempt.outcome = 'failed';
+      if (!attempt.committed) attempt.outcome = 'failed';
     } finally {
       if (attempt.outcome !== 'complete') {
         const stopped = attempt.outcome === 'stopped';
-        const hint = attempt.disconnected || !navigator.onLine
-          ? '网络连接中断。'
+        const hint = attempt.conflict ? '会话已在其他页面更新，请刷新查看最新历史。'
+          : attempt.disconnected || !navigator.onLine ? '网络连接中断。'
           : '本轮请求未完成。';
         if (saved) {
           setMessages(saved);
@@ -88,6 +105,7 @@ export default function InterviewChat() {
       }
       activeRun.current = null;
       setRunning(false);
+      if (attempt.committed) router.refresh();
     }
   }
 
@@ -97,14 +115,14 @@ export default function InterviewChat() {
     if (!canSend || activeRun.current) return;
     const text = draft.trim();
     setDraft('');
-    void runChat(() => sendMessage({ text }, { body: { thinking, useQuestionBank } }));
+    void runChat(() => sendMessage({ text }, { body: { revision: revision.current, thinking, useQuestionBank } }));
   }
 
   function regenerateLast() {
     if (busy || activeRun.current || messages.length === 0) return;
     const last = messages.at(-1);
     const saved = !problem && last?.role === 'assistant' ? messages.slice() : null;
-    void runChat(() => regenerate({ body: { thinking, useQuestionBank } }), saved);
+    void runChat(() => regenerate({ body: { revision: revision.current, thinking, useQuestionBank } }), saved);
   }
 
   function discardLast() {
@@ -118,7 +136,7 @@ export default function InterviewChat() {
 
   let statusLabel = '可以发送消息。';
   if (notice) statusLabel = notice;
-  if (overHistoryLimit && !problem) statusLabel = '已达到本次练习的历史上限，请刷新页面开始新对话。';
+  if (overHistoryLimit && !problem) statusLabel = '已达到本次练习的历史上限，请新建会话。';
   if (status === 'submitted' || (running && !sdkBusy)) statusLabel = '等待面试官回复…';
   if (status === 'streaming') statusLabel = '面试官正在回复…';
   if (problem === 'stopped') statusLabel = '已停止。可以重新生成或放弃本轮。';

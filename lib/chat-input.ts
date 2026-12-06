@@ -1,38 +1,27 @@
 import 'server-only';
 import { z } from 'zod';
 import { readLimitedJson } from '@/lib/read-limited-json';
+import { sessionIdSchema } from '@/lib/session-contract';
 
-const MAX_BYTES = 64 * 1024;
-
-const textPart = z.object({
-  type: z.literal('text'),
-  text: z.string().trim().min(1).max(8000),
-});
-
-const bodySchema = z.object({
+const chatInputSchema = z.strictObject({
+  sessionId: sessionIdSchema,
+  revision: z.number().int().min(0),
+  trigger: z.enum(['submit-message', 'regenerate-message']),
+  user: z.strictObject({
+    id: z.string().min(1).max(128),
+    text: z.string().trim().min(1).max(2000),
+  }),
   thinking: z.boolean().optional().default(false),
   useQuestionBank: z.boolean().optional().default(false),
-  messages: z.array(z.object({
-    id: z.string().min(1).max(128),
-    role: z.enum(['user', 'assistant']),
-    parts: z.array(textPart).min(1).max(8),
-  })).min(1).max(21),
 });
 
-function invalid(status: 400 | 413 | 415, error: string) {
-  return { ok: false as const, status, error };
-}
-
 export async function readChatInput(request: Request) {
-  const received = await readLimitedJson(request, MAX_BYTES);
-  if (!received.ok) return received;
-  const parsed = bodySchema.safeParse(received.value);
-  if (!parsed.success || parsed.data.messages.at(-1)?.role !== 'user') {
-    return invalid(400, 'invalid_messages');
+  const body = await readLimitedJson(request, 16 * 1024);
+  if (!body.ok) return body;
+  const parsed = chatInputSchema.safeParse(body.value);
+  if (!parsed.success) return { ok: false as const, status: 400, error: 'invalid_chat_input' };
+  if (parsed.data.thinking && parsed.data.useQuestionBank) {
+    return { ok: false as const, status: 400, error: 'incompatible_modes' };
   }
-  const { messages, thinking, useQuestionBank } = parsed.data;
-  if (thinking && useQuestionBank) {
-    return invalid(400, 'incompatible_modes');
-  }
-  return { ok: true as const, messages, thinking, useQuestionBank };
+  return { ok: true as const, input: parsed.data };
 }

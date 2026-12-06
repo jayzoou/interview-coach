@@ -1,5 +1,6 @@
 import { APICallError, generateText, NoObjectGeneratedError, Output } from 'ai';
 import { getChatModel } from '@/lib/chat-model';
+import { demoOwner } from '@/lib/demo-auth';
 import { evaluationRequestSchema, graderOutputSchema } from '@/lib/evaluation-contract';
 import { practiceQuestion, rubric } from '@/lib/evaluation-rubric';
 import { readLimitedJson } from '@/lib/read-limited-json';
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   const headers = { 'Cache-Control': 'no-store', 'X-Request-Id': requestId };
   const fail = (status: number, error: string) => Response.json({ error }, { status, headers });
+  if (!await demoOwner()) return fail(401, 'unauthorized');
   const received = await readLimitedJson(request, MAX_BODY_BYTES);
   if (!received.ok) return fail(received.status, received.error);
 
