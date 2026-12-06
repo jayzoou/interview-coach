@@ -8,10 +8,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Problem = 'stopped' | 'failed';
 type Attempt = { outcome: Problem | 'complete'; disconnected?: boolean };
+type ChatMode = 'normal' | 'thinking' | 'question-bank';
 
 export default function InterviewChat() {
   const [draft, setDraft] = useState('');
-  const [thinking, setThinking] = useState(false);
+  const [mode, setMode] = useState<ChatMode>('normal');
+  const thinking = mode === 'thinking';
+  const useQuestionBank = mode === 'question-bank';
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState('');
@@ -94,14 +97,14 @@ export default function InterviewChat() {
     if (!canSend || activeRun.current) return;
     const text = draft.trim();
     setDraft('');
-    void runChat(() => sendMessage({ text }, { body: { thinking } }));
+    void runChat(() => sendMessage({ text }, { body: { thinking, useQuestionBank } }));
   }
 
   function regenerateLast() {
     if (busy || activeRun.current || messages.length === 0) return;
     const last = messages.at(-1);
     const saved = !problem && last?.role === 'assistant' ? messages.slice() : null;
-    void runChat(() => regenerate({ body: { thinking } }), saved);
+    void runChat(() => regenerate({ body: { thinking, useQuestionBank } }), saved);
   }
 
   function discardLast() {
@@ -122,14 +125,23 @@ export default function InterviewChat() {
 
   return (
     <section aria-label="面试对话" className="space-y-4">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={thinking}
-          disabled={busy}
-          onChange={event => setThinking(event.target.checked)}
-        />
-        深度思考
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        对话模式
+        <select
+          value={mode}
+          disabled={busy || problem !== null}
+          className="rounded border border-neutral-300 px-2 py-1"
+          onChange={event => {
+            const value = event.currentTarget.value;
+            if (value === 'normal' || value === 'thinking' || value === 'question-bank') {
+              setMode(value);
+            }
+          }}
+        >
+          <option value="normal">普通对话</option>
+          <option value="thinking">深度思考</option>
+          <option value="question-bank">题库出题</option>
+        </select>
       </label>
       <ol
         ref={listRef}
@@ -140,10 +152,13 @@ export default function InterviewChat() {
           follow.current = list.scrollHeight - list.clientHeight - list.scrollTop <= 32;
         }}
       >
-        {messages.map(message => (
+        {messages.map((message, index) => (
           <li key={message.id} className="rounded-lg bg-white p-3 text-sm">
             <strong>{message.role === 'user' ? '你' : '面试官'}</strong>
-            <MessageContent message={message} />
+            <MessageContent
+              message={message}
+              toolActive={busy && index === messages.length - 1}
+            />
           </li>
         ))}
       </ol>

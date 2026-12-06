@@ -5,6 +5,7 @@ import { useRef, useState, type ComponentProps } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
+import QuestionTool from '@/components/question-tool';
 
 const codePlugins = [[rehypeHighlight, { detect: false }]] satisfies
   NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
@@ -41,7 +42,7 @@ const components: Components = {
   pre: ({ children, className }) => <CodeBlock className={className}>{children}</CodeBlock>,
 };
 
-export default function MessageContent({ message }: { message: UIMessage }) {
+export default function MessageContent({ message, toolActive }: { message: UIMessage; toolActive: boolean }) {
   let text = '';
   let reasoning = '';
   for (const part of message.parts) {
@@ -60,6 +61,11 @@ export default function MessageContent({ message }: { message: UIMessage }) {
           <summary className="cursor-pointer text-sm font-medium">模型推理</summary>
           <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700">{reasoning}</p>
         </details>
+      )}
+      {message.parts.map(part =>
+        part.type === 'tool-getQuestions' ? (
+          <QuestionTool key={part.toolCallId} part={part} active={toolActive} />
+        ) : null,
       )}
       {text && (
         <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={codePlugins}

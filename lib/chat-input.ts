@@ -10,6 +10,7 @@ const textPart = z.object({
 
 const bodySchema = z.object({
   thinking: z.boolean().optional().default(false),
+  useQuestionBank: z.boolean().optional().default(false),
   messages: z.array(z.object({
     id: z.string().min(1).max(128),
     role: z.enum(['user', 'assistant']),
@@ -64,5 +65,9 @@ export async function readChatInput(request: Request) {
   if (!parsed.success || parsed.data.messages.at(-1)?.role !== 'user') {
     return invalid(400, 'invalid_messages');
   }
-  return { ok: true as const, messages: parsed.data.messages, thinking: parsed.data.thinking };
+  const { messages, thinking, useQuestionBank } = parsed.data;
+  if (thinking && useQuestionBank) {
+    return invalid(400, 'incompatible_modes');
+  }
+  return { ok: true as const, messages, thinking, useQuestionBank };
 }
