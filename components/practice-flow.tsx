@@ -27,7 +27,7 @@ export default function PracticeFlow({ questions }: { questions: PracticeQuestio
               setCursor(0);
             }
           }}
-          className="ml-2 rounded border px-2 py-1"
+          className="ml-2 min-h-11 rounded border px-2 py-1"
         >
           {Object.entries(labels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
@@ -36,7 +36,7 @@ export default function PracticeFlow({ questions }: { questions: PracticeQuestio
         <>
           <p className="text-sm">第 {index + 1} / {group.length} 题 · {current.id}</p>
           <EvaluationPanel key={topic + ':' + cursor} question={current} />
-          <button type="button" onClick={() => setCursor(value => value + 1)}>
+          <button type="button" className="min-h-11" onClick={() => setCursor(value => value + 1)}>
             {index + 1 < group.length ? '下一题' : '再练一轮'}
           </button>
         </>

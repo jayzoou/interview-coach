@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { evaluationResponseSchema, type Evaluation } from '@/lib/evaluation-contract';
+import { WaitingSkeleton } from '@/components/chat-getting-started';
 
 type Question = { id: string; title: string };
 type Report = { phase: 'initial' | 'follow-up'; answer: string; evaluation: Evaluation };
@@ -101,9 +102,14 @@ export default function EvaluationPanel({ question }: { question: Question }) {
           disabled={pending}
           className="w-full rounded border border-neutral-300 p-2"
         />
-        <button type="submit" disabled={pending || !draft.trim()}>{followUpFor ? '提交补答' : '提交评分'}</button>
+        <button type="submit" disabled={pending || !draft.trim()} className="min-h-11 px-3">{followUpFor ? '提交补答' : '提交评分'}</button>
       </form>
-      {pending && <p role="status">正在评分…</p>}
+      {pending && (
+        <div className="flex items-center gap-3">
+          <p role="status">正在评分…</p>
+          <WaitingSkeleton />
+        </div>
+      )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {report && (
         <section aria-label={showingPrevious ? '上一次评分' : '本次评分'} className="space-y-3 rounded border p-3">
@@ -116,7 +122,7 @@ export default function EvaluationPanel({ question }: { question: Question }) {
             <div>
               <h4 className="font-medium">下一道追问</h4>
               <p>{report.evaluation.followUp}</p>
-              <button type="button" disabled={!canFollowUp} onClick={beginFollowUp}>
+              <button type="button" disabled={!canFollowUp} onClick={beginFollowUp} className="min-h-11 px-3">
                 回答这道追问
               </button>
             </div>

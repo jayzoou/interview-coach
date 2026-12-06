@@ -11,6 +11,7 @@ import {
 } from 'ai';
 import { readChatInput } from '@/lib/chat-input';
 import { getChatModel, INTERVIEWER_INSTRUCTIONS } from '@/lib/chat-model';
+import { readUsage } from '@/lib/chat-usage';
 import { demoOwner } from '@/lib/demo-auth';
 import { questionTools } from '@/lib/question-tool';
 import { MAX_MESSAGES } from '@/lib/session-contract';
@@ -118,6 +119,9 @@ export async function POST(request: Request) {
         originalMessages: pending,
         generateMessageId: () => crypto.randomUUID(),
         sendReasoning: thinking,
+        messageMetadata({ part }) {
+          return part.type === 'finish' ? readUsage(part.totalUsage) : undefined;
+        },
         onError: () => '面试官暂时无法生成答复，请稍后重试。',
         async onEnd({ messages: finalHistory, responseMessage, isAborted, isCancelled, outcome, finishReason }) {
           if (isAborted || isCancelled || request.signal.aborted || outcome.status !== 'completed') return;

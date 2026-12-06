@@ -8,6 +8,13 @@
       "when": 1796590857302,
       "tag": "0000_hard_marvex",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796592632181,
+      "tag": "0001_naive_sabretooth",
+      "breakpoints": true
     }
   ]
 }

@@ -1,2 +1,7 @@
 @import "tailwindcss";
 @import "highlight.js/styles/github.css";
+
+[data-code-scroll] > code.hljs {
+  overflow: visible;
+  padding: 0;
+}

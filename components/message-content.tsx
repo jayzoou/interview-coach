@@ -6,6 +6,7 @@ import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import QuestionTool from '@/components/question-tool';
+import MessageUsage from '@/components/message-usage';
 
 const codePlugins = [[rehypeHighlight, { detect: false }]] satisfies
   NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
@@ -26,12 +27,12 @@ function CodeBlock({ children, className }: ComponentProps<'pre'>) {
   }
 
   return (
-    <div className="my-3 rounded-md border border-neutral-200 bg-neutral-50">
+    <div className="my-3 min-w-0 max-w-full rounded-md border border-neutral-200 bg-neutral-50">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2">
         <span role="status" className="text-xs text-neutral-600">{feedback}</span>
         <button type="button" onClick={copyCode} className="text-xs underline">复制代码</button>
       </div>
-      <pre ref={block} className={['m-0 overflow-x-auto p-3', className].filter(Boolean).join(' ')}>
+      <pre ref={block} data-code-scroll className={['m-0 overflow-x-auto whitespace-pre [overflow-wrap:normal] p-3', className].filter(Boolean).join(' ')}>
         {children}
       </pre>
     </div>
@@ -40,6 +41,14 @@ function CodeBlock({ children, className }: ComponentProps<'pre'>) {
 
 const components: Components = {
   pre: ({ children, className }) => <CodeBlock className={className}>{children}</CodeBlock>,
+  a: ({ href, children }) => href ? <a href={href}>{children}</a> : <span>{children}</span>,
+  table: ({ children }) => (
+    <div className="max-w-full overflow-x-auto">
+      <table className="w-max min-w-full border-collapse [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2">
+        {children}
+      </table>
+    </div>
+  ),
 };
 
 export default function MessageContent({ message, toolActive }: { message: UIMessage; toolActive: boolean }) {
@@ -73,6 +82,7 @@ export default function MessageContent({ message, toolActive }: { message: UIMes
           {text}
         </Markdown>
       )}
+      <MessageUsage metadata={message.metadata} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { UIMessage } from 'ai';
 import { useRouter } from 'next/navigation';
 import { interviewTransport } from '@/lib/interview-transport';
 import MessageContent from '@/components/message-content';
+import { ChatGettingStarted, WaitingSkeleton } from '@/components/chat-getting-started';
 import { MAX_MESSAGES, sessionCommitSchema } from '@/lib/session-contract';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
@@ -110,12 +111,21 @@ export default function InterviewChat({ sessionId, initialRevision, initialMessa
   }
 
   // ③ 三个入口分别决定怎样发送、重跑或放弃本轮。
+  function sendPrompt(text: string, selectedMode: ChatMode) {
+    if (busy || problem || overHistoryLimit || activeRun.current || !text.trim()) return;
+    setDraft('');
+    void runChat(() => sendMessage({ text: text.trim() }, {
+      body: {
+        revision: revision.current,
+        thinking: selectedMode === 'thinking',
+        useQuestionBank: selectedMode === 'question-bank',
+      },
+    }));
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSend || activeRun.current) return;
-    const text = draft.trim();
-    setDraft('');
-    void runChat(() => sendMessage({ text }, { body: { revision: revision.current, thinking, useQuestionBank } }));
+    if (canSend) sendPrompt(draft, mode);
   }
 
   function regenerateLast() {
@@ -161,6 +171,12 @@ export default function InterviewChat({ sessionId, initialRevision, initialMessa
           <option value="question-bank">题库出题</option>
         </select>
       </label>
+      {messages.length === 0 && !busy ? (
+        <ChatGettingStarted disabled={Boolean(draft.trim())} onPick={prompt => {
+          setMode('normal');
+          sendPrompt(prompt, 'normal');
+        }} />
+      ) : (
       <ol
         ref={listRef}
         aria-label="聊天记录"
@@ -179,7 +195,11 @@ export default function InterviewChat({ sessionId, initialRevision, initialMessa
             />
           </li>
         ))}
+        {busy && messages.at(-1)?.role !== 'assistant' && (
+          <li aria-hidden="true"><WaitingSkeleton /></li>
+        )}
       </ol>
+      )}
 
       <p role="status" className="text-sm text-neutral-600">{statusLabel}</p>
       {problem === 'failed' && (
@@ -199,13 +219,13 @@ export default function InterviewChat({ sessionId, initialRevision, initialMessa
           className="block w-full rounded-lg border border-neutral-300 bg-white p-2"
         />
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={!canSend}>发送</button>
-          {busy && <button type="button" onClick={stop} disabled={!sdkBusy}>停止</button>}
+          <button type="submit" disabled={!canSend} className="min-h-11 px-3">发送</button>
+          {busy && <button type="button" onClick={stop} disabled={!sdkBusy} className="min-h-11 px-3">停止</button>}
           {messages.length > 0 && !busy && (
-            <button type="button" onClick={regenerateLast}>{problem === 'failed' ? '重试本轮' : '重新生成'}</button>
+            <button type="button" onClick={regenerateLast} className="min-h-11 px-3">{problem === 'failed' ? '重试本轮' : '重新生成'}</button>
           )}
           {problem && !busy && (
-            <button type="button" onClick={discardLast}>放弃本轮</button>
+            <button type="button" onClick={discardLast} className="min-h-11 px-3">放弃本轮</button>
           )}
         </div>
       </form>

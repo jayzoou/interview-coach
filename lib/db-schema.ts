@@ -19,6 +19,7 @@ export const messages = pgTable('messages', {
   position: integer('position').notNull(),
   role: messageRole('role').notNull(),
   parts: jsonb('parts').$type<UIMessage['parts']>().notNull(),
+  metadata: jsonb('metadata'),
 }, table => [
   primaryKey({ columns: [table.sessionId, table.id] }),
   uniqueIndex('messages_session_position_idx').on(table.sessionId, table.position),

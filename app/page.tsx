@@ -6,12 +6,15 @@ import InterviewChat from '@/components/interview-chat';
 import { demoOwner, loginDemo } from '@/lib/demo-auth';
 import { practiceCatalog } from '@/lib/evaluation-rubric';
 import { sessionIdSchema } from '@/lib/session-contract';
-import { createSession, listSessions, loadSession, removeSession } from '@/lib/session-store';
+import { createSession, ensureFirstSession, listSessions, loadSession, removeSession } from '@/lib/session-store';
 
 async function signIn(form: FormData) {
   'use server';
-  const ok = await loginDemo(form.get('code'));
-  redirect(ok ? '/' : '/?login=invalid');
+  if (!await loginDemo(form.get('code'))) redirect('/?login=invalid');
+  const owner = await demoOwner();
+  if (!owner) redirect('/?login=invalid');
+  await ensureFirstSession(owner);
+  redirect('/');
 }
 
 async function addSession() {
@@ -63,14 +66,15 @@ export default async function HomePage({
 
   return (
     <main className="mx-auto grid max-w-5xl gap-6 p-4 md:grid-cols-[14rem_minmax(0,1fr)]">
-      <aside className="space-y-3">
+      <aside className="min-w-0 space-y-3">
         <h2 className="font-semibold">会话</h2>
         <form action={addSession}><button type="submit">新建会话</button></form>
         <nav aria-label="会话列表">
-          <ul className="space-y-2">
+          <ul className="flex gap-2 overflow-x-auto md:block md:space-y-2">
             {sessions.map(session => (
-              <li key={session.id}>
+              <li key={session.id} className="shrink-0 md:shrink">
                 <Link href={'/?session=' + session.id} prefetch={false}
+                  className="inline-flex min-h-11 items-center md:[overflow-wrap:anywhere]"
                   aria-current={current?.id === session.id ? 'page' : undefined}>
                   {session.title}
                 </Link>
@@ -89,9 +93,12 @@ export default async function HomePage({
         <h1 className="text-2xl font-semibold">前端面试助手</h1>
         {current ? (
           <Fragment key={current.id}>
+            <a href="#practice" className="inline-flex min-h-11 items-center underline">跳到标签练习</a>
             <InterviewChat sessionId={current.id}
               initialRevision={current.revision} initialMessages={current.messages} />
-            <PracticeFlow questions={practiceCatalog} />
+            <div id="practice" className="min-w-0 scroll-mt-4">
+              <PracticeFlow questions={practiceCatalog} />
+            </div>
           </Fragment>
         ) : <p>{params.session ? '这个会话不可用，请选择其他会话。' : '新建会话后开始练习。'}</p>}
       </section>

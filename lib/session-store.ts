@@ -1,6 +1,6 @@
 import 'server-only';
 import type { UIMessage } from 'ai';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { messages, sessions } from '@/lib/db-schema';
 
@@ -10,6 +10,15 @@ export function listSessions(ownerId: string) {
   return db().select().from(sessions)
     .where(eq(sessions.ownerId, ownerId))
     .orderBy(desc(sessions.updatedAt), asc(sessions.id));
+}
+
+export async function ensureFirstSession(ownerId: string) {
+  await db().transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${ownerId})::bigint)`);
+    const [existing] = await tx.select({ id: sessions.id }).from(sessions)
+      .where(eq(sessions.ownerId, ownerId)).limit(1);
+    if (!existing) await tx.insert(sessions).values({ ownerId });
+  });
 }
 
 export async function createSession(ownerId: string) {
@@ -26,7 +35,7 @@ export async function loadSession(ownerId: string, id: string) {
   const rows = await db()
     .select({
       session: { id: sessions.id, revision: sessions.revision, title: sessions.title },
-      message: { id: messages.id, role: messages.role, parts: messages.parts },
+      message: { id: messages.id, role: messages.role, parts: messages.parts, metadata: messages.metadata },
     })
     .from(sessions)
     .leftJoin(messages, eq(messages.sessionId, sessions.id))
@@ -60,7 +69,7 @@ export async function commitHistory(
     await tx.delete(messages).where(eq(messages.sessionId, session.id));
     await tx.insert(messages).values(history.map((message, position) => {
       if (message.role === 'system') throw new Error('Unexpected stored role.');
-      return { sessionId: session.id, id: message.id, position, role: message.role, parts: message.parts };
+      return { sessionId: session.id, id: message.id, position, role: message.role, parts: message.parts, metadata: message.metadata ?? null };
     }));
     return updated.revision;
   });
