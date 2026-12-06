@@ -1,4 +1,6 @@
 import InterviewChat from '@/components/interview-chat';
+import EvaluationPanel from '@/components/evaluation-panel';
+import { practiceQuestion } from '@/lib/evaluation-rubric';
 
 export default function HomePage() {
   return (
@@ -8,6 +10,7 @@ export default function HomePage() {
         <p className="mt-2 text-sm text-neutral-600">选一个方向，让面试官开始提问。</p>
       </header>
       <InterviewChat />
+      <EvaluationPanel question={practiceQuestion} />
     </main>
   );
 }
