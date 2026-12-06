@@ -1,3 +1,7 @@
+# interview-coach
+
+前端面试刷题助手：提交练习回答，走通 Server 页面 → Client 输入 → Route Handler → 浏览器渲染的完整链路。
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
