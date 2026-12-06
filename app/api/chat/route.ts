@@ -31,10 +31,14 @@ export async function POST(request: Request) {
     model,
     instructions: INTERVIEWER_INSTRUCTIONS,
     messages,
-    providerOptions: { deepseek: { thinking: { type: 'disabled' } } },
-    maxOutputTokens: 512,
+    providerOptions: {
+      deepseek: input.thinking
+        ? { thinking: { type: 'enabled' }, reasoningEffort: 'high' }
+        : { thinking: { type: 'disabled' } },
+    },
+    maxOutputTokens: input.thinking ? 3072 : 512,
+    timeout: input.thinking ? 60_000 : 30_000,
     maxRetries: 0,
-    timeout: 30_000,
     abortSignal: request.signal,
     onError({ error }) {
       console.error('chat_stream_error', {
@@ -53,7 +57,7 @@ export async function POST(request: Request) {
     consumeSseStream: consumeStream,
     stream: toUIMessageStream({
       stream: result.stream,
-      sendReasoning: false,
+      sendReasoning: input.thinking,
       onError: () => '面试官暂时无法生成答复，请稍后重试。',
     }),
   });

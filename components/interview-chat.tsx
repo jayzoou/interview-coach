@@ -3,16 +3,19 @@
 import { useChat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
 import { interviewTransport } from '@/lib/interview-transport';
+import MessageContent from '@/components/message-content';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Problem = 'stopped' | 'failed';
-type Attempt = { outcome: Problem | 'complete' };
+type Attempt = { outcome: Problem | 'complete'; disconnected?: boolean };
 
 export default function InterviewChat() {
   const [draft, setDraft] = useState('');
+  const [thinking, setThinking] = useState(false);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState('');
+  const [failureHint, setFailureHint] = useState('');
   const activeRun = useRef<Attempt | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const follow = useRef(true);
@@ -24,6 +27,7 @@ export default function InterviewChat() {
       onFinish({ message, isAbort, isDisconnect, isError, finishReason }) {
         const attempt = activeRun.current;
         if (!attempt) return;
+        attempt.disconnected = isDisconnect;
         if (isAbort) {
           attempt.outcome = 'stopped';
           return;
@@ -57,6 +61,7 @@ export default function InterviewChat() {
     setRunning(true);
     setProblem(null);
     setNotice('');
+    setFailureHint('');
 
     try {
       await task();
@@ -66,11 +71,15 @@ export default function InterviewChat() {
     } finally {
       if (attempt.outcome !== 'complete') {
         const stopped = attempt.outcome === 'stopped';
+        const hint = attempt.disconnected || !navigator.onLine
+          ? '网络连接中断。'
+          : '本轮请求未完成。';
         if (saved) {
           setMessages(saved);
           clearError();
-          setNotice(stopped ? '已停止重新生成，保留上次答复。' : '重新生成失败，保留上次答复。');
+          setNotice(stopped ? '已停止重新生成，保留上次答复。' : hint + '已恢复上次答复。');
         } else {
+          if (!stopped) setFailureHint(hint);
           setProblem(attempt.outcome);
         }
       }
@@ -85,14 +94,14 @@ export default function InterviewChat() {
     if (!canSend || activeRun.current) return;
     const text = draft.trim();
     setDraft('');
-    void runChat(() => sendMessage({ text }));
+    void runChat(() => sendMessage({ text }, { body: { thinking } }));
   }
 
   function regenerateLast() {
     if (busy || activeRun.current || messages.length === 0) return;
     const last = messages.at(-1);
     const saved = !problem && last?.role === 'assistant' ? messages.slice() : null;
-    void runChat(() => regenerate(), saved);
+    void runChat(() => regenerate({ body: { thinking } }), saved);
   }
 
   function discardLast() {
@@ -113,6 +122,15 @@ export default function InterviewChat() {
 
   return (
     <section aria-label="面试对话" className="space-y-4">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={thinking}
+          disabled={busy}
+          onChange={event => setThinking(event.target.checked)}
+        />
+        深度思考
+      </label>
       <ol
         ref={listRef}
         aria-label="聊天记录"
@@ -125,11 +143,7 @@ export default function InterviewChat() {
         {messages.map(message => (
           <li key={message.id} className="rounded-lg bg-white p-3 text-sm">
             <strong>{message.role === 'user' ? '你' : '面试官'}</strong>
-            <p className="whitespace-pre-wrap wrap-anywhere">
-              {message.parts.map((part, index) =>
-                part.type === 'text' ? <span key={index}>{part.text}</span> : null,
-              )}
-            </p>
+            <MessageContent message={message} />
           </li>
         ))}
       </ol>
@@ -137,7 +151,7 @@ export default function InterviewChat() {
       <p role="status" className="text-sm text-neutral-600">{statusLabel}</p>
       {problem === 'failed' && (
         <p role="alert" className="text-sm text-red-700">
-          本轮没有完成。你可以重新生成或放弃这次尝试。
+          {failureHint} 你可以重试本轮或放弃这次尝试。
         </p>
       )}
 
@@ -155,7 +169,7 @@ export default function InterviewChat() {
           <button type="submit" disabled={!canSend}>发送</button>
           {busy && <button type="button" onClick={stop} disabled={!sdkBusy}>停止</button>}
           {messages.length > 0 && !busy && (
-            <button type="button" onClick={regenerateLast}>重新生成</button>
+            <button type="button" onClick={regenerateLast}>{problem === 'failed' ? '重试本轮' : '重新生成'}</button>
           )}
           {problem && !busy && (
             <button type="button" onClick={discardLast}>放弃本轮</button>
